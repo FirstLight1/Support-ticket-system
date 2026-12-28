@@ -1,121 +1,87 @@
-# SupportTicketSystem
+# Support Ticket System
 
-An ASP.NET Core MVC web application for managing support tickets. Users can submit tickets categorized by type (Bug Report, Feature, Question) and severity (Low, Medium, High, Critical), and admins can assign tickets to users.
+Submit a problem, attach a screenshot and follow the response. Administrators can sort the queue by severity, assign a ticket to a colleague and record a resolution.
 
-## Tech stack
+[Run the demo](#run-the-demo) · [User view](docs/images/tickets.png) · [Deployment guide](deployment.md) · [CI](.github/workflows/ci.yml)
 
-- **Framework:** ASP.NET Core MVC (.NET 10)
-- **ORM:** Entity Framework Core 10
-- **Database:** SQLite (file-based, `app.db`)
-- **View engine:** Razor
+![Administrator queue with active tickets grouped for triage](docs/images/admin.png)
 
-## Prerequisites
+## Run the demo
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [dotnet-ef CLI tool](https://learn.microsoft.com/en-us/ef/core/cli/dotnet)
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Run the following in a fresh checkout. The final three commands run from the project directory so SQLite uses the expected file.
 
-Install the EF CLI tool if you don't have it:
-
-```bash
-dotnet tool install --global dotnet-ef
+```sh
+git clone https://github.com/FirstLight1/Support-ticket-system.git
+cd Support-ticket-system/SupportTicketSystem
+dotnet build
+dotnet run --launch-profile http -- --seed
+dotnet run --launch-profile http
 ```
 
-## Dev environment setup
+Open [localhost:5034](http://localhost:5034). Seeding applies migrations and inserts **10 users and 27 tickets**. Run it once on a disposable development database. For an empty database use `dotnet run -- --migrate` instead of seeding. Subsequent starts only need `dotnet run --launch-profile http`.
 
-### 1. Clone the repository
+1. Choose a regular account from [the development fixtures](SupportTicketSystem/Utils/PopulateDb.cs). Open **Tickets**, create a question and note its subject.
+2. Sign out and use a fixture admin account. Find the subject in **Admin**, assign it to an admin and mark it complete with a short note.
+3. Return as the creator and find it under completed tickets. Check that the note is visible.
 
-```bash
-git clone <repo-url>
-cd SupportTicketSystem
+![Personal queue using the bundled development fixtures](docs/images/tickets.png)
+
+## Permissions and workflow
+
+| Action | Signed-in user | Administrator |
+| --- | --- | --- |
+| Create a ticket | Yes | Yes |
+| View or delete | Own tickets | Any ticket |
+| Open the edit form | Own active tickets | Any active ticket |
+| Assign or complete | No | Any active ticket |
+| Manage roles and active accounts | No | Yes |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unassigned
+    Unassigned --> Inprogress : Assign
+    Inprogress --> Inprogress : Reassign
+    Unassigned --> Completed : Resolve directly
+    Inprogress --> Completed : Resolve
 ```
 
-### 2. Restore dependencies
+## Design
 
-```bash
-dotnet restore
+ASP.NET Core MVC renders Razor views. Cookie authentication identifies the caller. [TicketAccess](SupportTicketSystem/data/TicketAccess.cs) handles ownership checks and status changes through EF Core 10. The optional project name is stored as text. Attachments live in `wwwroot/Images` and the database stores a path.
+
+```mermaid
+erDiagram
+    User ||--o{ Ticket : creates
+    User |o--o{ Ticket : assigned
+    User {
+        guid Id PK
+        string Email
+        boolean IsAdmin
+    }
+    Ticket {
+        int TicketId PK
+        guid CreatedByUserId FK
+        guid AssignedToUserId FK
+        string Predmet
+        string Status
+        string CompletionNote
+    }
 ```
 
-alebo
+## Docker
 
-```bash
-dotnet tool install --global dotnet-ef
+From the repository root, copy [.env.example](.env.example) to `.env` and set both bootstrap fields for the first admin. Use fresh credentials. Keep the populated file private.
+
+```sh
+docker compose build
+docker compose up -d
+docker compose logs app
 ```
 
-### 3. Set up the database
+The container migrates on startup. [Compose](docker-compose.yml) binds to [127.0.0.1:400](http://127.0.0.1:400) and keeps the database, keys, logs and images in named volumes. Use a single application instance. See [deployment.md](deployment.md) for the reverse proxy and backups. Stop with `docker compose down` to keep the volumes.
 
-The app uses SQLite with a file called `app.db` in the project root. Apply migrations to create it:
+## Development
 
-```bash
-cd .\SupportTicketSystem\
-dotnet ef database update
-```
+From `SupportTicketSystem/` run `dotnet build -c Release` and repeat the two-role walkthrough after changing access rules. For schema work install the matching .NET 10 EF CLI, then run `dotnet ef migrations add MigrationName` and `dotnet ef database update` on a development copy. The solution file is [WebApplication2.sln](WebApplication2.sln). See [domain terminology](CONTEXT.md) and [the backlog](TODO.md).
 
-This runs all migrations under `Migrations/` and creates `app.db`.
-
-To populate database with fake users and tickets use. You need to be inside the actuall project folder not the root directory
-
-```bash
-dotnet run -- --seed
-```
-
-### 4. Run the application
-
-```bash
-dotnet run
-```
-
-Or to use the `https` launch profile:
-
-```bash
-dotnet run --launch-profile https
-```
-
-The app will be available at:
-- HTTP: `http://localhost:5034`
-- HTTPS: `https://localhost:7177`
-
-The `ASPNETCORE_ENVIRONMENT` is set to `Development` by both launch profiles, which enables the developer exception page.
-
-## Configuration
-
-| File | Purpose |
-|---|---|
-| `appsettings.json` | Base config; sets `DefaultConnection` to `Data Source=app.db` |
-| `appsettings.Development.json` | Dev overrides (currently only log levels) |
-| `Properties/launchSettings.json` | Launch profiles for `dotnet run` and IDEs |
-
-To switch to a different database (e.g. SQL Server), change the `DefaultConnection` string in `appsettings.json` and swap `UseSqlite` for `UseSqlServer` in `Program.cs`.
-
-## Project structure
-
-```
-SupportTicketSystem/
-├── Controllers/        # MVC controllers
-├── data/               # EF DbContext (AppDbContext)
-├── Migrations/         # EF Core migrations
-├── Models/             # Domain models and view models
-├── Views/              # Razor views
-├── wwwroot/            # Static assets (CSS, JS)
-├── appsettings.json
-└── Program.cs
-```
-
-## Common tasks
-
-**Add a new migration** (after changing a model):
-
-```bash
-dotnet ef migrations add <MigrationName>
-dotnet ef database update
-```
-
-**Reset the database:**
-
-```bash
-rm app.db
-dotnet ef database update
-```
-
-**Open in JetBrains Rider:**
-
-Open `WebApplication2.sln` (one level up) — it includes this project.
+[MIT license](LICENSE)
