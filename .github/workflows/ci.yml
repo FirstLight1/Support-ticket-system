@@ -6,9 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: SupportTicketSystem
     steps:
       - uses: actions/checkout@v4
 
@@ -17,11 +23,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install EF CLI matching the project's EF Core version
+        run: dotnet tool install --global dotnet-ef --version 10.0.7
+
       - name: Restore
-        run: dotnet restore SupportTicketSystem/SupportTicketSystem.csproj
+        run: dotnet restore
 
       - name: Build
-        run: dotnet build SupportTicketSystem/SupportTicketSystem.csproj --no-restore -c Release
+        run: dotnet build --no-restore -c Release
 
       - name: Verify migrations are in sync
-        run: dotnet ef migrations script --no-build --project SupportTicketSystem/SupportTicketSystem.csproj --idempotent --output /dev/null
+        run: dotnet ef migrations has-pending-model-changes --no-build --configuration Release

@@ -9,6 +9,9 @@ Use a fresh development database. Verify the change as both a ticket owner and a
 ```sh
 cd SupportTicketSystem
 dotnet build -c Release
+dotnet ef migrations has-pending-model-changes --no-build --configuration Release
 ```
+
+The migration check requires the EF Core CLI. CI installs it with `dotnet tool install --global dotnet-ef --version 10.0.7` to match the project packages.
 
 Keep the change focused, describe what you tested and note anything you could not verify. Update the relevant example or screenshot when behavior changes.
